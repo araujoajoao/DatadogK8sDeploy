@@ -1,0 +1,18 @@
+schema-version: v2.1
+dd-service: rabbitmq
+team: observability
+description: "RabbitMQ Message Broker"
+tier: low
+languages:
+  - erlang
+type: db
+contacts:
+  - type: email
+    contact: sre-team@example.com
+links:
+  - name: Docker Hub
+    type: repo
+    url: https://hub.docker.com/_/rabbitmq
+tags:
+  - env:k8s-lab
+  - project:datadog-k8s-lab

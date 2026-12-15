@@ -1,12 +1,30 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: apache-config
+  namespace: default
+data:
+  custom.conf: |
+    ServerName localhost
+    LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\"" combined
+    CustomLog /proc/self/fd/1 combined
+    ErrorLog /proc/self/fd/2
+    LoadModule status_module modules/mod_status.so
+    <Location "/server-status">
+      SetHandler server-status
+      Require all granted
+    </Location>
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: apache
+  namespace: default
   labels:
     app: apache
-    tags.datadoghq.com/env: "k8s-lab"
-    tags.datadoghq.com/service: "apache"
-    tags.datadoghq.com/version: "latest"
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: apache
 spec:
   replicas: 1
   selector:
@@ -16,72 +34,59 @@ spec:
     metadata:
       labels:
         app: apache
-        tags.datadoghq.com/env: "k8s-lab"
-        tags.datadoghq.com/service: "apache"
-        tags.datadoghq.com/version: "latest"
+        tags.datadoghq.com/env: k8s-lab
+        tags.datadoghq.com/service: apache
       annotations:
-        ad.datadoghq.com/httpd-setup.exclude: "true"
+        admission.datadoghq.com/enabled: "false"
         ad.datadoghq.com/apache.logs: '[{"source": "apache", "service": "apache"}]'
         ad.datadoghq.com/apache.checks: |
           {
             "apache": {
-              "instances": [
-                {
-                  "apache_status_url": "http://%%host%%/server-status?auto"
-                }
-              ]
+              "init_config": {},
+              "instances": [{"apache_status_url": "http://%%host%%/server-status?auto"}]
             }
           }
     spec:
-      initContainers:
-      - name: httpd-setup
-        image: httpd:latest
-        command:
-          - sh
-          - -c
-          - |
-            cp -r /usr/local/apache2/conf/* /conf/
-            echo "<Location /server-status>" >> /conf/httpd.conf
-            echo "    SetHandler server-status" >> /conf/httpd.conf
-            echo "    Require all granted" >> /conf/httpd.conf
-            echo "</Location>" >> /conf/httpd.conf
-            echo "ExtendedStatus On" >> /conf/httpd.conf
-        volumeMounts:
-        - name: httpd-conf
-          mountPath: /conf
       containers:
-      - name: apache
-        image: httpd:latest
-        ports:
-        - containerPort: 80
-        env:
-          - name: DD_AGENT_HOST
-            valueFrom:
-              fieldRef:
-                fieldPath: status.hostIP
-          - name: DD_DOGSTATSD_PORT
-            value: "8125"
-          - name: DD_LOGS_INJECTION
-            value: "true"
-          - name: DD_SERVICE
-            value: "apache"
-          - name: DD_ENV
-            value: "k8s-lab"
-          - name: DD_VERSION
-            value: "latest"
-          - name: DD_RUNTIME_METRICS_ENABLED
-            value: "true"
-          - name: DD_PROFILING_ENABLED
-            value: "true"
-          - name: DD_EXCEPTION_REPLAY_ENABLED
-            value: "true"
-        volumeMounts:
-        - name: httpd-conf
-          mountPath: /usr/local/apache2/conf
-        - name: apache-logs
-          mountPath: /usr/local/apache2/logs
+        - name: apache
+          image: httpd:2.4-alpine
+          command: ["httpd", "-D", "FOREGROUND", "-c", "Include conf/extra/custom.conf"]
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: apache-config
+              mountPath: /usr/local/apache2/conf/extra/custom.conf
+              subPath: custom.conf
+          livenessProbe:
+            tcpSocket:
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 5
       volumes:
-      - name: httpd-conf
-        emptyDir: {}
-      - name: apache-logs
-        emptyDir: {}
+        - name: apache-config
+          configMap:
+            name: apache-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apache
+  namespace: default
+  labels:
+    app: apache
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: apache
+spec:
+  selector:
+    app: apache
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+  type: ClusterIP

@@ -1,0 +1,135 @@
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: csharp-app
+  displayName: CSharp API
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://github.com/araujoajoao/DatadogK8sDeploy/tree/main/src/CsharpApi
+owner: observability
+spec:
+  languages: [dotnet]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: python-app
+  displayName: Python Flask App
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://github.com/araujoajoao/DatadogK8sDeploy/tree/main/src/PythonApp
+owner: observability
+spec:
+  languages: [python]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: nodejs-app
+  displayName: Node.js Express App
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://github.com/araujoajoao/DatadogK8sDeploy/tree/main/src/NodejsApp
+owner: observability
+spec:
+  languages: [javascript]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: php-app
+  displayName: PHP App
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://github.com/araujoajoao/DatadogK8sDeploy/tree/main/src/PhpApp
+owner: observability
+spec:
+  languages: [php]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: java-app
+  displayName: Java Spring App
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://github.com/araujoajoao/DatadogK8sDeploy/tree/main/src/JavaApp
+owner: observability
+spec:
+  languages: [java]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: postgres
+  displayName: PostgreSQL
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://hub.docker.com/_/postgres
+owner: observability
+spec:
+  languages: [sql]
+  type: db
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: redis
+  displayName: Redis Datastore
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://hub.docker.com/_/redis
+owner: observability
+spec:
+  languages: [other]
+  type: db
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: apache
+  displayName: Apache Web Server
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://hub.docker.com/_/httpd
+owner: observability
+spec:
+  languages: [c]
+  type: web
+---
+apiVersion: v3
+kind: service
+metadata:
+  name: rabbitmq
+  displayName: RabbitMQ Message Broker
+  tags: ["env:k8s-lab", "project:datadog-k8s-lab"]
+  links:
+    - name: Source
+      type: repo
+      url: https://hub.docker.com/_/rabbitmq
+owner: observability
+spec:
+  languages: [erlang]
+  type: queue

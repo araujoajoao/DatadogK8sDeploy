@@ -65,10 +65,13 @@ cd ..
 
 # Validate Kubernetes and Datadog YAML manifests
 yamllint -d '{extends: default, rules: {line-length: {max: 500}, document-start: disable, indentation: disable}}' \
-  configmap/ app/ builds/ kubernetes/
+  configmap/ app/ cluster/ helm/ service-catalog/
 
 # Validate shell scripts
-shellcheck populate.sh scripts/*.sh
+shellcheck -x scripts/*.sh scripts/lib/*.sh
+
+# Lint and render both Helm charts (no cluster needed)
+make validate
 ```
 
 ### Step 3: Commit with Conventional Commits

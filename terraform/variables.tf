@@ -20,12 +20,10 @@ variable "env" {
   description = "Environment name used in resource names, tags, and metric queries."
   type        = string
   default     = "k8s-lab"
-
 }
 
 variable "api_url" {
-  description = "Datadog API URL."
+  description = "Datadog API URL (match your site, e.g. https://api.datadoghq.eu/)."
   type        = string
   default     = "https://api.datadoghq.com/"
 }
-

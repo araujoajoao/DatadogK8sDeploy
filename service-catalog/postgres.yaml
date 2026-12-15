@@ -1,0 +1,18 @@
+schema-version: v2.1
+dd-service: postgres
+team: observability
+description: "PostgreSQL database for DBM lab"
+tier: low
+languages:
+  - sql
+type: db
+contacts:
+  - type: email
+    contact: sre-team@example.com
+links:
+  - name: Docker Hub
+    type: repo
+    url: https://hub.docker.com/_/postgres
+tags:
+  - env:k8s-lab
+  - project:datadog-k8s-lab

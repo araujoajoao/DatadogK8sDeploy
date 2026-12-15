@@ -5,11 +5,6 @@ metadata:
   namespace: apps
 data:
   entrypoint.py: |
-    try:
-        import ddtrace.bootstrap.sitecustomize  # noqa: F401
-    except ImportError:
-        pass
-
     import json
     import logging
     import sys
@@ -53,12 +48,11 @@ data:
     @app.route('/api/dotnet')
     def api_dotnet():
         try:
-            try:
-                req = urllib.request.urlopen('http://dotnet-app/weatherforecast', timeout=3)
-            except Exception:
-                req = urllib.request.urlopen('http://dotnet-app/', timeout=3)
+            req = urllib.request.urlopen(
+                'http://dotnet-app/weatherforecast', timeout=5
+            )
             data = req.read().decode()
-            return Response(data, content_type='text/plain')
+            return Response(data, content_type='application/json')
         except Exception as e:
             return Response(json.dumps({"error": str(e)}), status=502,
                             content_type='application/json')

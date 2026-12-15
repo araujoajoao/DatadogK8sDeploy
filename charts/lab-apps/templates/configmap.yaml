@@ -1,0 +1,18 @@
+{{- range $name, $app := .Values.apps }}
+{{- $v := deepCopy $.Values.defaults }}
+{{- include "lab-apps.resolve" (dict "v" $v "name" $name "app" $app) }}
+{{- if and (ne (toString $v.enabled) "false") $v.config_data }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.configenv }}
+  namespace: {{ $v.namespace }}
+  labels:
+    {{- include "lab-apps.labels" $v | nindent 4 }}
+data:
+  {{- range $k, $val := $v.config_data }}
+  {{ $k }}: {{ $val | toString | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

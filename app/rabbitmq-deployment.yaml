@@ -1,12 +1,12 @@
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: rabbitmq
   labels:
     app: rabbitmq
-    tags.datadoghq.com/env: "k8s-lab"
-    tags.datadoghq.com/service: "rabbitmq"
-    tags.datadoghq.com/version: "latest"
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: rabbitmq
 spec:
   replicas: 1
   selector:
@@ -16,30 +16,64 @@ spec:
     metadata:
       labels:
         app: rabbitmq
-        tags.datadoghq.com/env: "k8s-lab"
-        tags.datadoghq.com/service: "rabbitmq"
-        tags.datadoghq.com/version: "latest"
+        tags.datadoghq.com/env: k8s-lab
+        tags.datadoghq.com/service: rabbitmq
       annotations:
+        admission.datadoghq.com/enabled: "false"
         ad.datadoghq.com/rabbitmq.logs: '[{"source": "rabbitmq", "service": "rabbitmq"}]'
-        ad.datadoghq.com/rabbitmq.checks: |
-          {
-            "rabbitmq": {
-              "instances": [
-                {
-                  "rabbitmq_api_url": "http://%%host%%:15672/api/",
-                  "username": "guest",
-                  "password": "guest"
-                }
-              ]
-            }
-          }
     spec:
       containers:
-      - name: rabbitmq
-        image: rabbitmq:management
-        ports:
-        - containerPort: 5672
-        - containerPort: 15672
-        env:
-        - name: RABBITMQ_LOGS
-          value: "-"    # log to stdout (Datadog agent collects from container stdout)
+        - name: rabbitmq
+          image: rabbitmq:3-management-alpine
+          ports:
+            - containerPort: 5672
+              name: amqp
+            - containerPort: 15672
+              name: management
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: admin
+            - name: RABBITMQ_DEFAULT_PASS
+              value: admin
+            - name: RABBITMQ_DEFAULT_VHOST
+              value: /
+          livenessProbe:
+            exec:
+              command:
+                - rabbitmq-diagnostics
+                - -q
+                - ping
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command:
+                - rabbitmq-diagnostics
+                - -q
+                - check_running
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  labels:
+    app: rabbitmq
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: rabbitmq
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: management
+      port: 15672
+      targetPort: 15672
+  type: ClusterIP

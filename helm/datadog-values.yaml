@@ -1,0 +1,255 @@
+nameOverride: datadog
+fullnameOverride: datadog
+
+datadog:
+  apiKeyExistingSecret: datadog-secret
+  appKeyExistingSecret: datadog-secret
+
+  site: datadoghq.com
+
+  clusterName: datadog-k8s-lab
+
+  containerExclude: >
+    kube_namespace:kube-system
+    kube_namespace:datadog
+
+  kubelet:
+    tlsVerify: false
+
+  tags:
+    - env:k8s-lab
+    - k8s_cluster:datadog-k8s-lab
+
+  operator:
+    enabled: false
+
+  apm:
+    portEnabled: true
+    socketEnabled: true
+
+    hostPortConfig:
+      enabled: true
+
+    instrumentation:
+      enabled: true
+
+      disabledNamespaces:
+        - kube-system
+        - datadog
+        - local-path-storage
+        - db
+        - default
+
+      # One target per language: SSI injects only the pod's own SDK (1 init container
+      # datadog-lib-<lang>-init instead of 5). Pods are selected by the label
+      # lab-apps/apm-language (charts/lab-apps -> apm_language). Targets are evaluated in order
+      # and the first match wins; a pod without the label matches no target and is not instrumented.
+      # Ref: docs.datadoghq.com/tracing/trace_collection/automatic_instrumentation/single-step-apm/kubernetes/
+      targets:
+        - name: apps-dotnet
+          namespaceSelector:
+            matchNames:
+              - apps
+          podSelector:
+            matchLabels:
+              lab-apps/apm-language: dotnet
+          ddTraceVersions:
+            dotnet: "latest"
+          ddTraceConfigs: &apps-dd-trace-configs
+
+            - name: DD_RUNTIME_METRICS_ENABLED
+              value: "true"
+
+            - name: DD_DYNAMIC_INSTRUMENTATION_ENABLED
+              value: "true"
+
+            - name: DD_LOGS_INJECTION
+              value: "true"
+
+            - name: DD_PROFILING_ENABLED
+              value: "true"
+
+            - name: DD_DBM_PROPAGATION_MODE
+              value: "full"
+
+            - name: DD_TRACE_REMOVE_INTEGRATION_SERVICE_NAMES_ENABLED
+              value: "true"
+
+            - name: DD_CODE_ORIGIN_FOR_SPANS_ENABLED
+              value: "true"
+
+            - name: DD_SERVICE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['tags.datadoghq.com/service']
+
+            - name: DD_VERSION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['tags.datadoghq.com/version']
+
+            - name: DD_ENV
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['tags.datadoghq.com/env']
+
+        - name: apps-java
+          namespaceSelector:
+            matchNames:
+              - apps
+          podSelector:
+            matchLabels:
+              lab-apps/apm-language: java
+          ddTraceVersions:
+            java: "latest"
+          ddTraceConfigs: *apps-dd-trace-configs
+
+        - name: apps-js
+          namespaceSelector:
+            matchNames:
+              - apps
+          podSelector:
+            matchLabels:
+              lab-apps/apm-language: js
+          ddTraceVersions:
+            js: "latest"
+          ddTraceConfigs: *apps-dd-trace-configs
+
+        - name: apps-python
+          namespaceSelector:
+            matchNames:
+              - apps
+          podSelector:
+            matchLabels:
+              lab-apps/apm-language: python
+          ddTraceVersions:
+            python: "latest"
+          ddTraceConfigs: *apps-dd-trace-configs
+
+        - name: apps-php
+          namespaceSelector:
+            matchNames:
+              - apps
+          podSelector:
+            matchLabels:
+              lab-apps/apm-language: php
+          ddTraceVersions:
+            php: "latest"
+          ddTraceConfigs: *apps-dd-trace-configs
+
+  dogstatsd:
+    enabled: true
+
+    hostPortConfig:
+      enabled: true
+
+  logs:
+    enabled: true
+    containerCollectAll: true
+    containerCollectUsingFiles: true
+  cri:
+    socketPath: /var/run/containerd/containerd.sock
+
+
+  processAgent:
+    enabled: true
+
+  clusterChecks:
+    enabled: true
+
+confd: {}
+
+agents:
+  image:
+    tag: "latest"
+    tagSuffix: "jmx"
+
+  containers:
+    agent:
+      # Hostname = node name (spec.nodeName), the same rule the official chart applies
+      # to the Cluster Checks Runners. Without it the Agent uses "<node>-<clusterName>"
+      # and Datadog shows separate hosts. Per node => safe on multi-node clusters.
+      env:
+        - name: DD_HOSTNAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+
+        - name: DD_DATABASE_MONITORING_ENABLED
+          value: "true"
+
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+    - key: node-role.kubernetes.io/etcd
+      operator: Exists
+      effect: NoExecute
+
+clusterChecksRunner:
+  enabled: true
+  # Custom image = agent + datadog-zabbix community integration (agent-zabbix/Dockerfile),
+  # built by scripts/build-agent-image.sh into the local image store → k8s-lab/agent:7.86.1-zabbix.
+  # Pinned version (not "latest"): must match the Dockerfile FROM.
+  image:
+    repository: k8s-lab/agent
+    tag: "7.86.1"
+    tagSuffix: "zabbix"
+    pullPolicy: IfNotPresent
+
+clusterAgent:
+  enabled: true
+
+  replicas: 1
+
+  admissionController:
+    enabled: true
+
+  image:
+    tag: "latest"
+
+  # Same hostname rule as the Agent and the Cluster Checks Runners
+  env:
+    - name: DD_HOSTNAME
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName
+
+  confd:
+    postgres.yaml: |-
+      cluster_check: true
+
+      init_config:
+
+      instances:
+        - dbm: true
+          host: postgres.db.svc.cluster.local
+          port: 5432
+          username: datadog
+          password: datadog
+
+          tags:
+            - env:k8s-lab
+            - service:postgres
+            - dbinstanceidentifier:postgres-lab
+
+    # Zabbix community integration (runs only on the Cluster Checks Runners, which use
+    # the custom image). Read-only user created by scripts/zabbix-bootstrap.sh.
+    # Without hosts/metrics the check collects EVERY item of EVERY host (cost).
+    zabbix.yaml: |-
+      cluster_check: true
+
+      init_config:
+
+      instances:
+        - zabbix_api: http://zabbix-web.zabbix.svc.cluster.local:8080/api_jsonrpc.php
+          zabbix_user: datadog
+          zabbix_password: Dd-Zbx-Lab-2026
+          hosts:
+            - Zabbix server
+          min_collection_interval: 60
+
+          tags:
+            - env:k8s-lab
+            - service:zabbix

@@ -26,16 +26,23 @@ try
             ConnectTimeout = 3000
         }));
 
+    // Unified Service Tagging: DD_SERVICE/DD_ENV/DD_VERSION vêm dos labels
+    // tags.datadoghq.com/* do pod (injetados pelo SSI). Nunca fixar no código,
+    // senão o atributo reservado dd.version sobrescreve a versão real nos logs.
+    var ddService = Environment.GetEnvironmentVariable("DD_SERVICE") ?? "csharp-app";
+    var ddEnv = Environment.GetEnvironmentVariable("DD_ENV") ?? "k8s-lab";
+    var ddVersion = Environment.GetEnvironmentVariable("DD_VERSION") ?? "unknown";
+
     builder.Host.UseSerilog((ctx, sp, cfg) => cfg
         .ReadFrom.Configuration(ctx.Configuration)
         .Enrich.FromLogContext()
         .Enrich.WithSpan()
         .Enrich.With(new CsharpApi.Enrichers.DatadogSpanTagEnricher())
-        .Enrich.WithProperty("service", "csharp-app")
-        .Enrich.WithProperty("env", "mentoria")
-        .Enrich.WithProperty("dd.service", "csharp-app")
-        .Enrich.WithProperty("dd.env", "mentoria")
-        .Enrich.WithProperty("dd.version", "latest")
+        .Enrich.WithProperty("service", ddService)
+        .Enrich.WithProperty("env", ddEnv)
+        .Enrich.WithProperty("dd.service", ddService)
+        .Enrich.WithProperty("dd.env", ddEnv)
+        .Enrich.WithProperty("dd.version", ddVersion)
         .WriteTo.Console(new RenderedCompactJsonFormatter()));
 
     var app = builder.Build();

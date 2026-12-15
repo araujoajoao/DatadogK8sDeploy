@@ -1,6 +1,5 @@
 .DS_Store
 .env
-kubernetes/datadog-secret.yaml
 deploy-validation-*.txt
 scripts/.datadog-resource-ids.json
 .kimchi/
@@ -11,3 +10,14 @@ scripts/.datadog-resource-ids.json
 *.tfstate
 *.tfstate.*
 .terraform.tfstate.lock.info
+
+# Dependencies and build artifacts
+node_modules/
+__pycache__/
+*.pyc
+[Bb]in/
+[Oo]bj/
+
+# Local backups and editor/tool caches
+*.bak
+.claude/

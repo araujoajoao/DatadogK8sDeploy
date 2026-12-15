@@ -44,7 +44,7 @@ jobs:
       - name: Run yamllint
         run: |
           yamllint -d '{extends: default, rules: {line-length: {max: 500}, document-start: disable, indentation: disable}}' \
-            configmap/ app/ builds/ kubernetes/
+            configmap/ app/ cluster/ helm/ service-catalog/
 
   shell:
     name: ShellCheck
@@ -56,4 +56,21 @@ jobs:
       - name: Run ShellCheck
         run: |
           sudo apt-get install -y shellcheck
-          shellcheck populate.sh scripts/*.sh deprecated/shell-scripts/*.sh
+          shellcheck -x scripts/*.sh scripts/lib/*.sh
+
+  helm:
+    name: Helm Lint & Render
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Lint and render the lab-apps chart
+        run: |
+          helm lint charts/lab-apps
+          helm template lab-apps charts/lab-apps > /dev/null
+
+      - name: Render the Datadog chart with the lab values
+        run: |
+          helm repo add datadog https://helm.datadoghq.com
+          helm template datadog datadog/datadog -f helm/datadog-values.yaml > /dev/null
