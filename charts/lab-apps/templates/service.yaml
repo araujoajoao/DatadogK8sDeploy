@@ -1,0 +1,29 @@
+{{- range $name, $app := .Values.apps }}
+{{- $v := deepCopy $.Values.defaults }}
+{{- include "lab-apps.resolve" (dict "v" $v "name" $name "app" $app) }}
+{{- if and (ne (toString $v.enabled) "false") (ne (toString $v.service_enabled) "false") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $v.name }}
+  namespace: {{ $v.namespace }}
+  labels:
+    {{- include "lab-apps.labels" $v | nindent 4 }}
+spec:
+  type: {{ $v.service_type }}
+  selector:
+    name: {{ $v.name }}
+  ports:
+  - name: http
+    port: {{ $v.service_port }}
+    targetPort: {{ $v.container_port }}
+    protocol: TCP
+  {{- if and $v.webapi_port (ne (int $v.webapi_port) (int $v.container_port)) }}
+  - name: webapi
+    port: {{ $v.webapi_port }}
+    targetPort: {{ $v.webapi_port }}
+    protocol: TCP
+  {{- end }}
+{{- end }}
+{{- end }}

@@ -23,7 +23,7 @@ public class AppController {
     private static final String DB_HOST = System.getenv().getOrDefault("DB_HOST", "postgres.default.svc.cluster.local");
     private static final String DB_NAME = System.getenv().getOrDefault("DB_NAME", "labdb");
     private static final String DB_USER = System.getenv().getOrDefault("DB_USER", "labuser");
-    private static final String DB_PASS = System.getenv().getOrDefault("DB_PASS", "labpass");
+    private static final String DB_PASS = System.getenv().getOrDefault("DB_PASS", "change-me-postgres");
 
     private static final String REDIS_HOST = System.getenv().getOrDefault("REDIS_HOST", "redis.default.svc.cluster.local");
     private static final int REDIS_PORT = Integer.parseInt(System.getenv().getOrDefault("REDIS_PORT", "6379"));

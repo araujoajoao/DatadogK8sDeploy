@@ -1,0 +1,235 @@
+# =============================================================================
+# Zabbix 7.0 LTS for the lab (data source for the Datadog "zabbix" integration)
+#   zabbix-postgres  ← zabbix-server (+ sidecar zabbix-agent2) ← zabbix-web :8080
+# API consumida pelo check: http://zabbix-web.zabbix.svc.cluster.local:8080/api_jsonrpc.php
+#
+# - 7.0 LTS: the check (datadog-zabbix 1.2.0) sends the token in the JSON-RPC body "auth"
+#   field, still accepted (deprecated) by 7.0. Test before moving to newer versions.
+# - UTC timezone is required by the integration (docs.datadoghq.com/integrations/zabbix).
+# - The default "Zabbix server" host uses interface 127.0.0.1:10050: agent2 runs as a
+#   sidecar in the same pod, so CPU/memory/etc. items work with no UI configuration.
+# - The zabbix-db-credentials Secret is created by scripts/deploy-up.sh (lab credentials).
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zabbix
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zabbix-postgres
+  namespace: zabbix
+  labels:
+    app: zabbix-postgres
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: zabbix-postgres
+    tags.datadoghq.com/version: "16"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zabbix-postgres
+  template:
+    metadata:
+      labels:
+        app: zabbix-postgres
+        tags.datadoghq.com/env: k8s-lab
+        tags.datadoghq.com/service: zabbix-postgres
+        tags.datadoghq.com/version: "16"
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: zabbix
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: username}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: password}
+            - name: TZ
+              value: UTC
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d zabbix"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zabbix-postgres
+  namespace: zabbix
+spec:
+  selector:
+    app: zabbix-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zabbix-server
+  namespace: zabbix
+  labels:
+    app: zabbix-server
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: zabbix-server
+    tags.datadoghq.com/version: "7.0"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zabbix-server
+  template:
+    metadata:
+      labels:
+        app: zabbix-server
+        tags.datadoghq.com/env: k8s-lab
+        tags.datadoghq.com/service: zabbix-server
+        tags.datadoghq.com/version: "7.0"
+    spec:
+      containers:
+        - name: zabbix-server
+          image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+          ports:
+            - containerPort: 10051
+          env:
+            - name: DB_SERVER_HOST
+              value: zabbix-postgres
+            - name: DB_SERVER_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: zabbix
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: username}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: password}
+            - name: TZ
+              value: UTC
+          readinessProbe:
+            tcpSocket: {port: 10051}
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+        - name: zabbix-agent2
+          image: zabbix/zabbix-agent2:alpine-7.0-latest
+          ports:
+            - containerPort: 10050
+          env:
+            - name: ZBX_HOSTNAME
+              value: Zabbix server
+            - name: ZBX_SERVER_HOST
+              value: 127.0.0.1
+            - name: TZ
+              value: UTC
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zabbix-server
+  namespace: zabbix
+spec:
+  selector:
+    app: zabbix-server
+  ports:
+    - name: trapper
+      port: 10051
+      targetPort: 10051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zabbix-web
+  namespace: zabbix
+  labels:
+    app: zabbix-web
+    tags.datadoghq.com/env: k8s-lab
+    tags.datadoghq.com/service: zabbix-web
+    tags.datadoghq.com/version: "7.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zabbix-web
+  template:
+    metadata:
+      labels:
+        app: zabbix-web
+        tags.datadoghq.com/env: k8s-lab
+        tags.datadoghq.com/service: zabbix-web
+        tags.datadoghq.com/version: "7.0"
+    spec:
+      containers:
+        - name: zabbix-web
+          image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ZBX_SERVER_HOST
+              value: zabbix-server
+            - name: ZBX_SERVER_PORT
+              value: "10051"
+            - name: DB_SERVER_HOST
+              value: zabbix-postgres
+            - name: DB_SERVER_PORT
+              value: "5432"
+            - name: POSTGRES_DB
+              value: zabbix
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: username}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: zabbix-db-credentials, key: password}
+            - name: PHP_TZ
+              value: UTC
+            - name: TZ
+              value: UTC
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zabbix-web
+  namespace: zabbix
+spec:
+  selector:
+    app: zabbix-web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

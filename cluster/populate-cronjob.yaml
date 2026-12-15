@@ -1,0 +1,76 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: populate-task
+  namespace: apps
+spec:
+  schedule: "*/5 * * * *"
+  successfulJobsHistoryLimit: 0
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 30
+      activeDeadlineSeconds: 120
+      template:
+        metadata:
+          labels:
+            app: populate-task
+            tags.datadoghq.com/env: k8s-lab
+            tags.datadoghq.com/service: populate-task
+          annotations:
+            admission.datadoghq.com/enabled: "false"
+        spec:
+          containers:
+            - name: runner
+              image: curlimages/curl:latest
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  echo "=== CronJob started at $(date) ==="
+
+                  for i in $(seq 1 10); do
+                    echo "--- Round $i ---"
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "python-app: %{http_code}\n" http://python-app.apps.svc.cluster.local:5000/
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "python-redis: %{http_code}\n" "http://python-app.apps.svc.cluster.local:5000/redis?key=cron:py&value=active"
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "nodejs-app: %{http_code}\n" http://nodejs-app.apps.svc.cluster.local:3000/
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "nodejs-redis: %{http_code}\n" "http://nodejs-app.apps.svc.cluster.local:3000/redis?key=cron:node&value=active"
+
+                    # Test triggers for the sign-up and email confirmation flow (POST /api/register -> 201, 400, 500)
+                    curl -s --connect-timeout 5 --max-time 10 -X POST -H "Content-Type: application/json" \
+                      -d "{\"email\":\"customer.ok.${i}@example.com\",\"registration_id\":\"reg-ok-${i}\",\"provider\":\"sendgrid\",\"user_id\":\"usr-${i}\"}" \
+                      -o /dev/null -w "nodejs-register-201: %{http_code}\n" http://nodejs-app.apps.svc.cluster.local:3000/api/register
+
+                    curl -s --connect-timeout 5 --max-time 10 -X POST -H "Content-Type: application/json" \
+                      -d "{\"email\":\"invalido-sem-arroba\",\"registration_id\":\"reg-bad-${i}\"}" \
+                      -o /dev/null -w "nodejs-register-400: %{http_code}\n" http://nodejs-app.apps.svc.cluster.local:3000/api/register
+
+                    curl -s --connect-timeout 5 --max-time 10 -X POST -H "Content-Type: application/json" \
+                      -d "{\"email\":\"error-provider@example.com\",\"registration_id\":\"reg-fail-${i}\"}" \
+                      -o /dev/null -w "nodejs-register-500: %{http_code}\n" http://nodejs-app.apps.svc.cluster.local:3000/api/register
+
+                    curl -s --connect-timeout 5 --max-time 10 -X POST -H "Content-Type: application/json" \
+                      -d "{\"token\":\"valid-token\",\"email\":\"customer.ok.${i}@example.com\"}" \
+                      -o /dev/null -w "nodejs-confirm-200: %{http_code}\n" http://nodejs-app.apps.svc.cluster.local:3000/confirmar-email
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "java-app: %{http_code}\n" http://java-app.apps.svc.cluster.local:8080/greeting
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "java-redis: %{http_code}\n" "http://java-app.apps.svc.cluster.local:8080/redis?key=cron:java&value=active"
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "csharp-app: %{http_code}\n" http://csharp-app.apps.svc.cluster.local:8080/health
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "csharp-redis: %{http_code}\n" "http://csharp-app.apps.svc.cluster.local:8080/redis?key=cron:cs&value=active"
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "dotnet-app: %{http_code}\n" http://dotnet-app.apps.svc.cluster.local:80/weatherforecast
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "php-app: %{http_code}\n" http://php-app.apps.svc.cluster.local:80/
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "php-redis: %{http_code}\n" "http://php-app.apps.svc.cluster.local:80/?key=cron:php&value=active"
+
+                    curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w "tomcat-app: %{http_code}\n" http://tomcat-app.apps.svc.cluster.local:8080/
+
+                    sleep 2
+                  done
+
+
+                  echo "=== CronJob completed at $(date) ==="
+          restartPolicy: Never

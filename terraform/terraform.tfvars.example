@@ -1,14 +1,9 @@
-# Datadog API Key (required)
-datadog_api_key = "YOUR-API-KEY"
+# Datadog credentials — copy to terraform.tfvars or set via TF_VAR_* env vars
+datadog_api_key = "YOUR_DATADOG_API_KEY"
+datadog_app_key = "YOUR_DATADOG_APP_KEY"
 
-# Datadog Application Key (required)
-datadog_app_key = "YOUR-APP-KEY"
+# Notification email for alerts
+notification_email = "notify@example.com"
 
-# Datadog Site
-api_url = "https://api.datadoghq.com/"
-
-# Notification email for alerts (optional - defaults to notify@example.com)
-notification_email = "YOUR-EMAIL"
-
-# Environment name used in resource names and tags (optional - defaults to "k8s-lab")
+# Environment name used in resource names, tags, and queries
 env = "k8s-lab"

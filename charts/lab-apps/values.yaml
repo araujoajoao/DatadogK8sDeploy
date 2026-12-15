@@ -1,0 +1,234 @@
+# =============================================================================
+# lab-apps — a single values.yaml for ALL lab applications
+# -----------------------------------------------------------------------------
+# How it works:
+#   - `defaults`: default value of every variable, applied to all apps.
+#   - `apps.<name>`: each app overrides only what differs.
+#     The map key becomes `name` (Deployment, container, Service, labels).
+#   - Overrides are per top-level key (0, false and "" are honored).
+#
+# Per-app variables (any of them can go in `defaults` or in `apps.<name>`):
+#   enabled                 false = the app is not rendered
+#   namespace               Deployment/Service namespace
+#   dd_env                  DD_ENV + label tags.datadoghq.com/env (empty = namespace)
+#   image_registry          image prefix (e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com)
+#   image_name              image name (empty = name)
+#   tag                     image tag and tags.datadoghq.com/version
+#   image_pull_policy       Always | IfNotPresent | Never
+#   image_pull_secrets      registry Secret name (empty = omitted)
+#   nodegroup               `nodegroup` nodeSelector value (empty = omitted)
+#   configenv               ConfigMap used in envFrom (empty + config_data = "<name>-env")
+#   config_data             KEY: value map -> generates the `configenv` ConfigMap
+#   env                     extra env vars (e.g. secretKeyRef)
+#   replica_number          replicas
+#   rolling_update          RollingUpdate | Recreate (strategy.type)
+#   max_surge / max_unavailable   only used with RollingUpdate
+#   container_port          main port (probes + Service)
+#   webapi_port             optional second port (only if different from container_port)
+#   log_source              Datadog Logs `source` (empty = name)
+#   log_service             Datadog Logs `service` (empty = name)
+#   log_rule_name           multi_line rule name
+#   log_multiline_pattern   multi_line rule regex
+#   ssi_enabled             label admission.datadoghq.com/enabled (Single Step Instrumentation)
+#   apm_language            APM SDK language to inject (dotnet|java|js|python|php) -> label
+#                           lab-apps/apm-language, matched by the SSI target of the same language in
+#                           helm/datadog-values.yaml (only 1 datadog-lib-* init container). Empty = no SDK
+#   liveness_* / readiness_*  probes tcpSocket em container_port
+#   resources, security_context, command, args, volumes, volume_mounts
+#   service_enabled / service_port / service_type
+# =============================================================================
+
+defaults:
+  enabled: true
+  namespace: apps
+  dd_env: k8s-lab
+
+  # Image — lab images are built locally (kind load / Apple Container shared
+  # image store), hence IfNotPresent.
+  image_registry: k8s-lab
+  image_name: ""
+  tag: "1.0.0"
+  image_pull_policy: IfNotPresent
+  image_pull_secrets: ""
+
+  # Scheduling — lab nodes have no `nodegroup` label; leave empty.
+  nodegroup: ""
+
+  # Configuration
+  configenv: ""
+  config_data: {}
+  env: []
+
+  # Rollout
+  replica_number: 1
+  rolling_update: RollingUpdate
+  max_surge: 25%
+  max_unavailable: 25%
+  progress_deadline_seconds: 600
+  revision_history_limit: 10
+  termination_grace_period_seconds: 30
+
+  # Portas
+  container_port: 8080
+  webapi_port: ""
+
+  # Datadog Logs (Autodiscovery annotation ad.datadoghq.com/<container>.logs)
+  log_source: ""
+  log_service: ""
+  log_rule_name: logMultiLinePattern
+  log_multiline_pattern: '^(\[\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}|\{)'
+
+  # Datadog APM — Single Step Instrumentation via Admission Controller
+  ssi_enabled: true
+  apm_language: ""
+
+  # Probes (tcpSocket em container_port)
+  liveness_initial_delay: 15
+  liveness_period: 10
+  liveness_failure_threshold: 3
+  readiness_initial_delay: 10
+  readiness_period: 5
+  readiness_failure_threshold: 3
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+  security_context: {}
+  command: []
+  args: []
+  volumes: []
+  volume_mounts: []
+
+  # Service
+  service_enabled: true
+  service_port: ""        # empty = container_port
+  service_type: ClusterIP
+
+# Postgres credentials come from the `postgres-credentials` Secret (created by deploy-up.sh)
+apps:
+
+  csharp-app:
+    tag: "1.0.1"
+    log_source: csharp
+    apm_language: dotnet
+    container_port: 8080
+    config_data:
+      ASPNETCORE_URLS: "http://+:8080"
+      ASPNETCORE_ENVIRONMENT: Production
+      POSTGRES_HOST: postgres.db.svc.cluster.local
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: labdbm
+      REDIS_HOST: redis.db.svc.cluster.local
+      REDIS_PORT: "6379"
+    env:
+      - name: POSTGRES_USER
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: username}
+      - name: POSTGRES_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: password}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+    security_context:
+      runAsNonRoot: true
+      runAsUser: 10001
+      runAsGroup: 10001
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: false
+      capabilities:
+        drop: ["ALL"]
+
+  dotnet-app:
+    log_source: csharp
+    apm_language: dotnet
+    container_port: 8080
+    service_port: 80            # python-app calls http://dotnet-app:80
+    config_data:
+      ASPNETCORE_URLS: "http://+:8080"
+    resources:
+      requests: {cpu: 50m, memory: 192Mi}
+      limits: {cpu: 300m, memory: 384Mi}
+
+  java-app:
+    log_source: java
+    apm_language: java
+    container_port: 8080
+    liveness_initial_delay: 20
+    command: ["java"]
+    args: ["-Dlogging.config=/app/logback.xml", "-jar", "./spring-java.jar"]
+    config_data:
+      DB_HOST: postgres.db.svc.cluster.local
+      DB_NAME: labdbm
+      REDIS_HOST: redis.db.svc.cluster.local
+      REDIS_PORT: "6379"
+    env:
+      - name: DB_USER
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: username}
+      - name: DB_PASS
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: password}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    volumes:
+      - name: java-logging-config
+        configMap:
+          name: java-logging-config
+    volume_mounts:
+      - name: java-logging-config
+        mountPath: /app/logback.xml
+        subPath: logback.xml
+
+  nodejs-app:
+    log_source: nodejs
+    apm_language: js
+    container_port: 3000
+    config_data:
+      REDIS_HOST: redis.db.svc.cluster.local
+      REDIS_PORT: "6379"
+
+  php-app:
+    log_source: php
+    apm_language: php
+    container_port: 80
+    readiness_initial_delay: 5
+    config_data:
+      DB_HOST: postgres.db.svc.cluster.local
+      DB_NAME: labdbm
+      REDIS_HOST: redis.db.svc.cluster.local
+      REDIS_PORT: "6379"
+    env:
+      - name: DB_USER
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: username}
+      - name: DB_PASS
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: password}
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+
+  python-app:
+    log_source: python
+    apm_language: python
+    container_port: 5000
+    config_data:
+      POSTGRES_HOST: postgres.db.svc.cluster.local
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: labdbm
+      REDIS_HOST: redis.db.svc.cluster.local
+      REDIS_PORT: "6379"
+    env:
+      - name: POSTGRES_USER
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: username}
+      - name: POSTGRES_PASSWORD
+        valueFrom:
+          secretKeyRef: {name: postgres-credentials, key: password}

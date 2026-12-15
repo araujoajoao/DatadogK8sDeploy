@@ -31,7 +31,7 @@ dd_log('info', 'Request received', [
 ]);
 
 echo "<h1>PHP App - Mentoria Lab</h1>";
-echo "<p>Environment: " . (getenv('DD_ENV') ?: 'mentoria') . "</p>";
+echo "<p>Environment: " . (getenv('DD_ENV') ?: 'k8s-lab') . "</p>";
 echo "<p>Version: " . (getenv('DD_VERSION') ?: '1.0.0') . "</p>";
 
 // Database connection

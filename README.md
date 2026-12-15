@@ -43,15 +43,17 @@ By the end of this lab, you will understand:
 Most observability tutorials assume you already know Kubernetes, Datadog, and distributed systems. **This one doesn't.**
 
 You will:
-- 🏗️ **Build** a complete 3-tier app on a **free local cluster** ([kind](https://kind.sigs.k8s.io/))
-- 🔗 **Trace** a request across **Java, Python, and .NET** — and see the **same trace ID** in every language
+- 🏗️ **Build** 6 polyglot apps (.NET, Java, Python, Node.js, PHP) on a **free local cluster** ([kind](https://kind.sigs.k8s.io/), or Apple Container on Apple silicon Macs)
+- 🔗 **Trace** one request across **.NET → Python → .NET** — and see the **same trace ID** in every service
 - 📝 **Correlate logs with traces** — every log line shows the `trace_id` automatically
-- 📊 **See infrastructure metrics** — Apache web server and RabbitMQ message broker
-- 🔔 **Create alerts as code** — Terraform provisions Datadog monitors and dashboards
-- ⚡ **Use zero-manual-instrumentation** — Datadog SSI injects tracing libraries at deploy time
+- 📊 **See infrastructure metrics** — Apache, RabbitMQ, Redis and PostgreSQL (with Database Monitoring)
+- ⚡ **Use zero-manual-instrumentation** — Datadog SSI injects only the tracing library each pod needs
+- 📦 **Deploy like a real team** — one Helm chart + one `values.yaml` for all apps, driven by a `Makefile`
+- 🔔 **Create alerts as code** *(optional)* — Terraform provisions Datadog monitors and a dashboard
+- 🧩 **Advanced module** *(optional)* — collect Zabbix data with a Datadog community integration
 
 **Cost:** $0 — runs entirely on your laptop.
-**Time:** ~30 minutes.
+**Time:** ~30 minutes (most of it is the first image build).
 **Prerequisites:** None. We explain every tool as we use it.
 
 ---
@@ -64,7 +66,7 @@ You will:
 | **Distributed Tracing** | Following one user request as it hops through multiple services | A request hits Java → Python → .NET, all with the **same trace ID** |
 | **Single Step Instrumentation (SSI)** | Datadog automatically injects tracing code into your apps — you write **zero** tracing code | One YAML setting enables it for all apps |
 | **Log-Trace Correlation** | Every log line carries the same `trace_id` as the APM trace, so you can jump from logs to traces instantly | See `dd.trace_id` in every container log |
-| **Metrics** | Numbers measured over time — CPU, memory, request count | View RabbitMQ queue depth and Apache request rate |
+| **Metrics** | Numbers measured over time — CPU, memory, request count | View RabbitMQ queues, Apache requests, Redis and PostgreSQL |
 | **Infrastructure Monitoring** | Watching the "plumbing" — proxies, message brokers, databases | Monitor Apache and RabbitMQ alongside app traces |
 | **Alerting as Code** | Defining when to notify you (e.g., "memory > 98%") in Terraform files instead of clicking in a UI | Deploy monitors and dashboards with `terraform apply` |
 
@@ -75,25 +77,20 @@ You will:
 ## 🏗️ Architecture (What You'll Build)
 
 ```
-┌─────────────────────────────────────────────┐
-│  Your Laptop (kind cluster)                 │
-│                                             │
-│  ┌─────────────┐    ┌─────────────┐         │
-│  │  Apache     │    │  RabbitMQ   │         │
-│  │  (proxy)    │    │  (messages) │         │
-│  └─────────────┘    └─────────────┘         │
-│        ▲                                       │
-│        │                                       │
-│  ┌─────────────┐    ┌─────────────┐         │
-│  │  java-app   │───>│ python-app  │───> .NET│
-│  │  (Spring)   │    │  (Flask)    │    app  │
-│  └─────────────┘    └─────────────┘         │
-│                                             │
-│  All traffic → Same trace ID across all 3   │
-└─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│  Your laptop — local Kubernetes cluster (kind)               │
+│                                                              │
+│  namespace apps (one Helm chart: charts/lab-apps)            │
+│    csharp-app ──> python-app ──> dotnet-app   same trace ID  │
+│    java-app ──> PostgreSQL + Redis                           │
+│    nodejs-app (sign-up flow)     php-app                     │
+│                                                              │
+│  namespaces db + default: PostgreSQL, Redis, Apache, RabbitMQ│
+│  namespace datadog: Agent, Cluster Agent, Cluster Checks     │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-Every request to `java-app /greeting` calls `python-app` which calls `dotnet-app`, and Datadog traces the entire journey.
+A request to `csharp-app /chain/order/101` calls `python-app`, which calls `dotnet-app` — Datadog traces the whole journey. The traffic generator (`make traffic`) exercises every app for you.
 
 ---
 
@@ -101,7 +98,7 @@ Every request to `java-app /greeting` calls `python-app` which calls `dotnet-app
 
 > [!IMPORTANT]
 > **Summary: You only need to edit ONE file: [`.env`](.env).**
-> You do **not** need a personal Docker Hub account, you do **not** need to build or compile container images, and you do **not** need to edit any Kubernetes YAML manifests. Everything is pre-configured with official vendor images to run out-of-the-box.
+> You do **not** need a Docker Hub account and you do **not** need to edit any Kubernetes YAML. `make up` builds the app images locally and loads them into your cluster for you.
 
 ### 📋 Configuration Matrix
 
@@ -111,12 +108,10 @@ Every request to `java-app /greeting` calls `python-app` which calls `dotnet-app
 | **[`.env`](.env)** | `DATADOG_APP_KEY` | 🔴 **Mandatory** | Paste your Datadog Application Key (used by Terraform) |
 | **[`.env`](.env)** | `DATADOG_SITE` | 🟡 **Regional** | Change only if your account is outside US1 (e.g., `datadoghq.eu`, `us3.datadoghq.com`, `us5.datadoghq.com`, `ap1.datadoghq.com`). Defaults to `datadoghq.com` |
 | **[`.env`](.env)** | `NOTIFICATION_EMAIL` | ⚪ **Optional** | Email to receive monitor alert notifications (defaults to `notify@example.com`) |
-| **[`.env`](.env)** | `ENV` | ⚪ **Optional** | Target environment tag (defaults to `k8s-lab`) |
-| `builds/metrics/*.yaml` | Applications | 🟢 **Do Not Edit** | Uses official vendor images (`springio`, `python:3.11-slim`, `mcr.microsoft.com/dotnet`). |
-| `app/*.yaml` | Infrastructure | 🟢 **Do Not Edit** | Uses official images (`httpd:2.4`, `rabbitmq:3-management`). |
-| `kubernetes/*.yaml` | Agent & SSI Config | 🟢 **Do Not Edit** | Pre-configured with Single Step Instrumentation (SSI) admission controller. |
-| `terraform/*.tf` | Alerts as Code | 🟢 **Do Not Edit** | Reads your credentials automatically from `TF_VAR_*` environment variables. |
-| `src/` | Polyglot Source Code | 🟢 **Do Not Edit** | Reference source code only. No compiling or image building required! |
+| `charts/lab-apps/values.yaml` | All apps (image tag, ports, log source, APM language) | 🟢 **Do Not Edit** (until you want to experiment) | One file describes every app |
+| `helm/datadog-values.yaml` | Datadog Agent, SSI, log collection | 🟢 **Do Not Edit** | Pre-configured Single Step Instrumentation |
+| `app/*.yaml` | Infrastructure | 🟢 **Do Not Edit** | Official images (`postgres`, `redis`, `httpd`, `rabbitmq`) |
+| `terraform/*.tf` | Alerts as Code | 🟢 **Do Not Edit** | Reads your credentials from `.env` |
 
 ---
 
@@ -146,63 +141,56 @@ NOTIFICATION_EMAIL="your-email@example.com"
 
 ---
 
-## 🚀 Quick Start (5 Steps)
+## 🚀 Quick Start (4 Steps)
 
 ```bash
-# Step 1: Install tools (see Prerequisites below)
+# Step 1: Install the tools (see Prerequisites below) and start Docker
 # Step 2: Clone this repo
 git clone https://github.com/araujoajoao/DatadogK8sDeploy.git
 cd DatadogK8sDeploy
 
 # Step 3: Configure credentials (only .env needs editing!)
 cp .env.example .env
-# Open .env, fill in DATADOG_API_KEY and DATADOG_APP_KEY, then export:
-source .env
+# Open .env and fill in DATADOG_API_KEY and DATADOG_APP_KEY
 
-# Step 4: Start the local Kubernetes cluster
-kind create cluster --config kubernetes/kind-config.yaml --name datadog-k8s-lab
-# Tip: cloud-provider-kind is optional; populate.sh automatically uses port-forwarding if omitted!
-
-# Step 5: Deploy everything
-kubectl create namespace datadog
-kubectl create namespace apps
-kubectl create secret generic datadog-secret \
-  --from-literal=api-key="$DATADOG_API_KEY" \
-  --from-literal=app-key="$DATADOG_APP_KEY" \
-  -n datadog
-kubectl apply -f kubernetes/datadog-confd-configmap.yaml
-helm install datadog-agent datadog/datadog \
-  -f kubernetes/datadog-values.yaml \
-  --set datadog.site="${DATADOG_SITE:-datadoghq.com}" \
-  -n datadog
-kubectl apply -f configmap/ -f app/ -f builds/metrics/
-export TF_VAR_datadog_api_key="$DATADOG_API_KEY"
-export TF_VAR_datadog_app_key="$DATADOG_APP_KEY"
-export TF_VAR_api_url="https://api.${DATADOG_SITE:-datadoghq.com}/"
-export TF_VAR_notification_email="${NOTIFICATION_EMAIL:-notify@example.com}"
-cd terraform && terraform init && terraform apply -auto-approve && cd ..
-./populate.sh
+# Step 4: Create the cluster and deploy everything (Datadog Agent, databases, 6 apps, traffic)
+make up
 ```
 
-🎯 **That was the 30-second version. For the step-by-step guide with explanations, see [deploy-guide.md](./deploy-guide.md).**
+`make up` checks your API key, creates the `datadog-k8s-lab` kind cluster, installs the Datadog Agent with Helm, builds and loads the app images, deploys everything and sends some traffic. Other useful commands:
+
+```bash
+make help                                 # every available command
+make status                               # pods of every namespace
+make traffic                              # send more requests to all apps
+make logs APP=python-app                  # follow one app's logs
+make release APP=csharp-app TAG=1.0.2     # build + deploy a new version of one app
+make up WITH_TERRAFORM=true               # also create the Datadog monitors and dashboard
+make down                                 # delete the cluster
+```
+
+🎯 **That was the short version. For the step-by-step guide with explanations, see [deploy-guide.md](./deploy-guide.md).**
 
 ---
 
 ## ✅ Prerequisites
 
-You need these tools installed. If you're not sure, run `brew install` on macOS:
+You need these tools installed. On macOS, use `brew install`; on Linux/Windows (WSL2), follow each tool's install page:
 
-| Tool | What It Does | Install Command |
+| Tool | What It Does | Install Command (macOS) |
 |---|---|---|
+| **Docker** | Runs containers (kind uses it to create the cluster) | [Docker Desktop](https://docs.docker.com/get-docker/) or any Docker engine |
 | **kind** | Runs a local Kubernetes cluster inside Docker | `brew install kind` |
 | **kubectl** | Command-line tool to talk to Kubernetes | `brew install kubectl` |
 | **helm** | Package manager for Kubernetes apps | `brew install helm` |
-| **terraform** | Infrastructure-as-code for Datadog resources | `brew install terraform` |
-| **cloud-provider-kind** | Gives kind clusters LoadBalancer support | `brew install cloud-provider-kind` |
+| **make, jq, curl** | Run the lab commands | `brew install jq` (make and curl come with macOS) |
+| **terraform** *(optional)* | Infrastructure-as-code for Datadog resources | `brew install terraform` |
 
 Also:
 - [A free Datadog account](https://app.datadoghq.com)
 - [A Datadog API Key and App Key](https://docs.datadoghq.com/account_management/api-app-keys/)
+
+> 🍏 **Apple silicon Mac without Docker?** The lab also runs on [Apple Container](https://github.com/apple/container) ≥ 1.7: `make up CLUSTER_RUNTIME=apple`. With the default `CLUSTER_RUNTIME=auto`, kind is used when Docker is running, otherwise Apple Container.
 
 ---
 
@@ -210,14 +198,17 @@ Also:
 
 | Folder | What's Inside | For Beginners |
 |---|---|---|
-| `kubernetes/` | Cluster config + Datadog Helm values | The "operating system" of your cluster and the Datadog watchman |
-| `app/` | Apache + RabbitMQ deployments | The shared infrastructure your apps depend on |
-| `builds/metrics/` | Java, Python, .NET apps + Services | The actual applications you'll trace and monitor |
-| `configmap/` | Logging patches and config | Tweaks to make logs and traces work together |
-| `terraform/` | Monitors + Dashboard as code | Code that creates alerts in Datadog — instead of clicking in the UI |
-| `src/` | Source code & official Dockerfiles (Java, Python, .NET) | Explore the code and build your own container images |
-| `scripts/` | Helper scripts (e.g. `build-images.sh`) | Build and load images into Kind locally |
-| `deprecated/shell-scripts/` | Old scripts (ignore these) | We use Terraform now — it's cleaner |
+| `Makefile` | Every lab command (`make help`) | Your remote control for the lab |
+| `charts/lab-apps/` | One Helm chart for all 6 apps (`values.yaml` + templates) | How real teams deploy many services with one template |
+| `helm/` | Datadog Agent Helm values (SSI, logs, APM, cluster checks) | The Datadog "watchman" configuration |
+| `cluster/` | kind cluster config + traffic CronJob | The shape of your local cluster |
+| `app/` | PostgreSQL, Redis, Apache, RabbitMQ (+ optional Zabbix) | The shared infrastructure your apps depend on |
+| `configmap/` | Logging patches and database init scripts | Tweaks to make logs and traces work together |
+| `src/` | Source code + Dockerfiles (.NET, Java, Python, Node.js, PHP) | The applications you'll trace and monitor |
+| `scripts/` | `deploy-up.sh`, `deploy-down.sh`, build and traffic scripts | What `make` runs under the hood |
+| `terraform/` | Monitors + Dashboard as code *(optional)* | Code that creates alerts in Datadog — instead of clicking in the UI |
+| `agent-zabbix/` | Custom Agent image with the Zabbix integration *(advanced)* | How to add a community integration |
+| `service-catalog/` | Datadog Software Catalog definitions | Ownership and metadata for each service |
 
 ---
 
@@ -227,12 +218,13 @@ Open [app.datadoghq.com](https://app.datadoghq.com) and look for:
 
 | Tab | What You'll See | Filter |
 |---|---|---|
-| **APM → Traces** | Request flowing Java → Python → .NET | `env:k8s-lab` |
-| **APM → Services** | Service map of your 3 apps | `env:k8s-lab` |
-| **Infrastructure → Containers** | Your pods and resource usage | `cluster:datadog-k8s-lab` |
+| **APM → Traces** | Request flowing csharp-app → python-app → dotnet-app | `env:k8s-lab` |
+| **APM → Services** | Service map of your 6 apps | `env:k8s-lab` |
+| **Infrastructure → Containers** | Your pods and resource usage | `kube_cluster_name:datadog-k8s-lab` |
+| **APM → Database Monitoring** | PostgreSQL queries and explain plans | `env:k8s-lab` |
 | **Logs → Explorer** | Every log line with `trace_id` | `env:k8s-lab` |
-| **Dashboards** | Application Error Dashboard | Search "Error Dashboard" |
-| **Monitors** | CPU and crash-loop alerts | Search `[k8s-lab]` |
+| **Dashboards** *(with Terraform)* | Application Error Dashboard | Search "Error Dashboard" |
+| **Monitors** *(with Terraform)* | Crash-loop and memory alerts | Search `[k8s-lab]` |
 
 ---
 
@@ -241,11 +233,11 @@ Open [app.datadoghq.com](https://app.datadoghq.com) and look for:
 **Q: Which files do I need to edit after cloning?**
 > **Only `.env`!** Copy `.env.example` to `.env` and fill in your `DATADOG_API_KEY` and `DATADOG_APP_KEY`. No Kubernetes YAMLs, Dockerfiles, or Terraform files need to be edited.
 
-**Q: Do I need a personal Docker Hub account or do I need to build images?**
-> **No.** All application and infrastructure manifests pull public official vendor images (`springio`, `python`, `mcr.microsoft.com`, `httpd`, `rabbitmq`). The code in `src/` and script `scripts/build-images.sh` are strictly optional for advanced learning.
+**Q: Do I need a Docker Hub account or do I need to build images myself?**
+> **No.** `make up` builds the app images from `src/` on your machine and loads them into the cluster — nothing is pushed anywhere. Infrastructure uses official images (`postgres`, `redis`, `httpd`, `rabbitmq`).
 
 **Q: What if my Datadog account is on the EU region (`datadoghq.eu`) or US3/US5?**
-> Just set `DATADOG_SITE=datadoghq.eu` in your `.env`. The Helm deployment and Terraform provider automatically respect your `DATADOG_SITE` setting.
+> Just set `DATADOG_SITE=datadoghq.eu` in your `.env`. `make up` validates your key against that site and passes it to Helm and Terraform.
 
 **Q: I'm new to Kubernetes — is this too advanced?**
 > Not at all. Every command is explained in the [deploy guide](./deploy-guide.md). You only need to copy-paste and run.
@@ -254,13 +246,13 @@ Open [app.datadoghq.com](https://app.datadoghq.com) and look for:
 > When a user clicks a button, that creates one request. If the request goes through 3 apps before responding, a **trace** records the entire journey — including how long each app took.
 
 **Q: Do I need to write tracing code?**
-> **No.** Datadog SSI injects tracing automatically. You deploy the app YAML and Datadog does the rest.
+> **No.** Datadog SSI injects tracing automatically — and only the library for each pod's language (see `apm_language` in `charts/lab-apps/values.yaml`).
 
 **Q: What if something fails?**
 > Every step in the [deploy guide](./deploy-guide.md) has a "Verify" section so you know if it worked.
 
 **Q: How do I clean up?**
-> Run `cd terraform && terraform destroy` then `kind delete cluster --name datadog-k8s-lab`.
+> Run `make down` (add `WITH_TERRAFORM=true` if you created the monitors and dashboard).
 
 ---
 
@@ -268,9 +260,10 @@ Open [app.datadoghq.com](https://app.datadoghq.com) and look for:
 
 1. ✅ **Finish this lab** — deploy everything and see traces in Datadog
 2. 📖 **Read [GLOSSARY.md](./GLOSSARY.md)** — deepen your understanding of observability terms
-3. 🔧 **Modify the apps** — change a label, redeploy, and watch Datadog update in real time
-4. 🔔 **Edit Terraform** — change an alert threshold and run `terraform apply`
-5. 🌐 **Try it on a real cloud provider** — replace `kind` with EKS, GKE, or AKS
+3. 🔧 **Modify the apps** — change a tag in `charts/lab-apps/values.yaml`, run `make deploy`, and watch Datadog update in real time
+4. 🔔 **Edit Terraform** — change an alert threshold and run `make tf-apply`
+5. 🧩 **Try the Zabbix module** — see the Zabbix section of [deploy-guide.md](./deploy-guide.md)
+6. 🌐 **Try it on a real cloud provider** — replace `kind` with EKS, GKE, or AKS
 
 ---
 
