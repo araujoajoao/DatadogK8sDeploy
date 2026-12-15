@@ -108,7 +108,7 @@ def db_query():
         host=os.getenv("POSTGRES_HOST", "postgres.db.svc.cluster.local"),
         port=int(os.getenv("POSTGRES_PORT", "5432")),
         user=os.getenv("POSTGRES_USER", "labuser"),
-        password=os.getenv("POSTGRES_PASSWORD", "labpass"),
+        password=os.getenv("POSTGRES_PASSWORD", "change-me-postgres"),
         dbname=os.getenv("POSTGRES_DB", "labdb"),
     )
     try:

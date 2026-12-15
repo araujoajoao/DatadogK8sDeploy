@@ -12,7 +12,7 @@ data:
     instances:
       - rabbitmq_api_url: http://%%host%%:15672/api/
         username: guest
-        password: guest
+        password: change-me-rabbitmq
         vhosts:
           - /
 

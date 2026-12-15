@@ -159,13 +159,13 @@ kubectl apply -f configmap/java-logging-config.yaml
 kubectl apply -f configmap/python-logging-patch.yaml
 
 kubectl create secret generic rabbitmq-credentials \
-  --from-literal=username=guest --from-literal=password=guest
+  --from-literal=username=guest --from-literal=password=change-me-rabbitmq
 
 for ns in default db apps; do
   kubectl create secret generic postgres-credentials \
     --from-literal=username=labuser \
-    --from-literal=password=labpass \
-    --from-literal=datadog-password=datadog \
+    --from-literal=password=change-me-postgres \
+    --from-literal=datadog-password=change-me-datadog \
     -n "$ns"
 done
 ```
@@ -214,7 +214,7 @@ kubectl exec -n datadog "$AGENT_POD" -c agent -- agent check apache | tail -20
 ```bash
 kubectl create namespace zabbix
 kubectl create secret generic zabbix-db-credentials \
-  --from-literal=username=zabbix --from-literal=password=zabbix -n zabbix
+  --from-literal=username=zabbix --from-literal=password=change-me-zabbix-db -n zabbix
 kubectl apply -f app/zabbix.yaml
 kubectl rollout status deployment/zabbix-server -n zabbix --timeout=300s
 kubectl rollout status deployment/zabbix-web -n zabbix --timeout=300s

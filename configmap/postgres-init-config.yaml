@@ -8,7 +8,7 @@ metadata:
 data:
   01-dbm-setup.sql: |
     -- Datadog DBM user (Postgres >= 15)
-    CREATE USER datadog WITH PASSWORD 'datadog';
+    CREATE USER datadog WITH PASSWORD 'change-me-datadog';
     ALTER ROLE datadog INHERIT;
     CREATE SCHEMA datadog;
     GRANT USAGE ON SCHEMA datadog TO datadog;

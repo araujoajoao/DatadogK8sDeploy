@@ -123,14 +123,14 @@ kubectl apply -f "$LAB_DIR/configmap/python-logging-patch.yaml"
 echo "→ Creating infrastructure secrets (lab-only credentials)..."
 kubectl create secret generic rabbitmq-credentials \
   --from-literal=username=guest \
-  --from-literal=password=guest \
+  --from-literal=password=change-me-rabbitmq \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 for ns in default db apps; do
   kubectl create secret generic postgres-credentials \
     --from-literal=username=labuser \
-    --from-literal=password=labpass \
-    --from-literal=datadog-password=datadog \
+    --from-literal=password=change-me-postgres \
+    --from-literal=datadog-password=change-me-datadog \
     -n "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 done
 
@@ -152,7 +152,7 @@ echo "▶ Deploying Zabbix 7.0 LTS (namespace zabbix)..."
 kubectl create namespace zabbix --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl create secret generic zabbix-db-credentials \
   --from-literal=username=zabbix \
-  --from-literal=password=zabbix \
+  --from-literal=password=change-me-zabbix-db \
   -n zabbix --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -f "$LAB_DIR/app/zabbix.yaml"
 for d in zabbix-postgres zabbix-server zabbix-web; do

@@ -79,7 +79,7 @@ try
         var host = Environment.GetEnvironmentVariable("POSTGRES_HOST") ?? "postgres.default.svc.cluster.local";
         var port = Environment.GetEnvironmentVariable("POSTGRES_PORT") ?? "5432";
         var user = Environment.GetEnvironmentVariable("POSTGRES_USER") ?? "labuser";
-        var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD") ?? "labpass";
+        var password = Environment.GetEnvironmentVariable("POSTGRES_PASSWORD") ?? "change-me-postgres";
         var db = Environment.GetEnvironmentVariable("POSTGRES_DB") ?? "labdb";
         var connStr = $"Host={host};Port={port};Username={user};Password={password};Database={db}";
 

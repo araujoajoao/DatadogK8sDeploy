@@ -117,7 +117,7 @@ build-agent: ## Build the custom Agent image with datadog-zabbix (AGENT_VERSION,
 
 zabbix-up: ## Deploy Zabbix 7.0 (ns zabbix) and create the read-only Datadog user
 	kubectl create namespace zabbix --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-	kubectl create secret generic zabbix-db-credentials --from-literal=username=zabbix --from-literal=password=zabbix -n zabbix --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+	kubectl create secret generic zabbix-db-credentials --from-literal=username=zabbix --from-literal=password=change-me-zabbix-db -n zabbix --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 	kubectl apply -f app/zabbix.yaml
 	@for d in zabbix-postgres zabbix-server zabbix-web; do kubectl rollout status deployment/$$d -n zabbix --timeout=300s; done
 	./scripts/zabbix-bootstrap.sh

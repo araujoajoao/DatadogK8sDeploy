@@ -11,7 +11,7 @@ data:
     CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
     \c labdbm
   02-datadog-user.sql: |
-    CREATE USER datadog WITH PASSWORD 'datadog';
+    CREATE USER datadog WITH PASSWORD 'change-me-datadog';
     GRANT pg_monitor TO datadog;
     CREATE SCHEMA IF NOT EXISTS datadog;
     GRANT ALL ON SCHEMA datadog TO datadog;

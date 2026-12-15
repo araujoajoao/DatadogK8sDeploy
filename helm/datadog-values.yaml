@@ -227,7 +227,7 @@ clusterAgent:
           host: postgres.db.svc.cluster.local
           port: 5432
           username: datadog
-          password: datadog
+          password: change-me-datadog
 
           tags:
             - env:k8s-lab
@@ -245,7 +245,7 @@ clusterAgent:
       instances:
         - zabbix_api: http://zabbix-web.zabbix.svc.cluster.local:8080/api_jsonrpc.php
           zabbix_user: datadog
-          zabbix_password: Dd-Zbx-Lab-2026
+          zabbix_password: Change-Me-Dd-Zbx-2026
           hosts:
             - Zabbix server
           min_collection_interval: 60
